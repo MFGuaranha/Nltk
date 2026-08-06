@@ -1,13 +1,14 @@
 import streamlit as st
 import nltk
+import re
+from collections import Counter
 
 # Configuração da página do Streamlit
 st.set_page_config(page_title="Demonstração NLTK (Português)", layout="centered")
 
-# Modifique apenas esta função no início do seu arquivo Streamlit:
+# Baixa os pacotes necessários para o Português (Executa apenas uma vez)
 @st.cache_resource
 def baixar_recursos_nltk():
-    # Adicionados os pacotes necessários para o reconhecimento de entidades (NER)
     pacotes = [
         "punkt", 
         "punkt_tab", 
@@ -15,11 +16,11 @@ def baixar_recursos_nltk():
         "floresta", 
         "rslp", 
         "maxent_ne_chunker_tab", 
-        "words"
+        "words",
+        "stopwords"  # Adicionado para limpar o gráfico de palavras frequentes
     ]
     for pacote in pacotes:
         try:
-            # Verifica se o recurso já está instalado localmente
             if "punkt" in pacote:
                 nltk.data.find(f"tokenizers/{pacote}")
             elif "chunker" in pacote:
@@ -31,7 +32,7 @@ def baixar_recursos_nltk():
 
 baixar_recursos_nltk()
 
-from nltk.corpus import mac_morpho
+from nltk.corpus import mac_morpho, stopwords
 from nltk.stem.rslp import RSLPStemmer
 
 # Treina o etiquetador em português e salva em cache para carregar instantaneamente
@@ -55,27 +56,12 @@ st.subheader("Processamento de Linguagem Natural em Português")
 texto_padrao = "O presidente do Brasil visitou São Paulo na segunda-feira. Ele fez um excelente discurso para os cidadãos paulistas."
 texto = st.text_area("Digite ou cole seu texto em Português abaixo:", value=texto_padrao, height=150)
 
-# Botões de Opção (Radio Buttons) para selecionar a funcionalidade
-opcoes = {
-    "Sentenciação do Texto": "sent",
-    "Tokens (Palavras)": "token",
-    "Tags de cada Token (POS Tagging - Padrão MacMorpho)": "tag",
-    "Chunkings (Sintagmas Nominais Básicos)": "chunk",
-    "Lematização (Nota: Limitação Nativa do NLTK)": "lemma",
-    "Stemming (Stemmer RSLP - Nativo PT)": "stem",
-    "Entidades Nomeadas (Extração de Entidades)": "ner"
-}
-
-funcionalidade_selecionada = st.radio(
-    "Selecione a funcionalidade do NLTK para visualizar:",
-    options=list(opcoes.keys())
-)
-
-# Processamento dos resultados baseado no texto atual
+# Inicializa as variáveis de resultados
 resultados = {
     "sent": "", "token": "", "tag": "", 
     "chunk": "", "lemma": "", "stem": "", "ner": ""
 }
+entidades_coloridas = []
 
 if texto.strip():
     try:
@@ -87,7 +73,7 @@ if texto.strip():
         tokens = nltk.word_tokenize(texto, language='portuguese')
         resultados["token"] = str(tokens)
 
-        # 3. Tags
+        # 3. Tags (POS Tagging)
         tags_texto = etiquetador_pt.tag(tokens) if etiquetador_pt else []
         resultados["tag"] = str(tags_texto)
 
@@ -101,7 +87,7 @@ if texto.strip():
             chunks.append(str(cp.parse(tags_s)))
         resultados["chunk"] = "\n\n".join(chunks)
 
-        # 5. Lemmatizer
+        # 5. Lemmatizer (Fallback descritivo)
         resultados["lemma"] = (
             "Aviso: O NLTK não possui um lematizador nativo robusto para o português.\n"
             "Para lematização real em português, recomenda-se integrar ferramentas como o Spacy (pt_core_news_sm).\n\n"
@@ -114,27 +100,77 @@ if texto.strip():
         stems = [f"{t} -> {stemmer.stem(t)}" for t in tokens if t.isalpha()]
         resultados["stem"] = "\n".join(stems)
 
-        # 7. Entidades Nomeadas
+        # 7. Entidades Nomeadas (Processamento estruturado)
         ner_list = []
         for s in sentencas:
             tokens_s = nltk.word_tokenize(s, language='portuguese')
             tags_s = etiquetador_pt.tag(tokens_s) if etiquetador_pt else []
             ne_tree = nltk.ne_chunk(tags_s)
             ner_list.append(str(ne_tree))
+            
+            # Captura termos capitalizados em sequência para destacar visualmente na tela
+            for chunk in ne_tree:
+                if hasattr(chunk, 'label'):
+                    entidade_nome = " ".join([c[0] for c in chunk.leaves()])
+                    entidades_coloridas.append((entidade_nome, chunk.label()))
+                elif chunk[1] == 'NPROP': # Tratamento extra para o MacMorpho (Nomes Próprios)
+                    entidades_coloridas.append((chunk[0], "ENTIDADE"))
+
         resultados["ner"] = "\n\n".join(ner_list)
+
+        # ---- GERAÇÃO DO GRÁFICO DE BARRAS ----
+        st.markdown("### 📊 Palavras Mais Frequentes no Texto")
+        # Filtra pontuações e Stopwords (artigos, preposições, etc.)
+        palavras_ignoradas = set(stopwords.words('portuguese'))
+        tokens_limpos = [t.lower() for t in tokens if t.isalpha() and t.lower() not in palavras_ignoradas]
+        
+        if tokens_limpos:
+            contagem = Counter(tokens_limpos).most_common(10)
+            palabras, frequencias = zip(*contagem)
+            # Renderiza o gráfico de barras diretamente no Streamlit
+            st.bar_chart(data=dict(zip(palabras, frequencias)), x_label="Palavras", y_label="Frequência")
+        else:
+            st.info("Digite um texto mais longo para gerar estatísticas de palavras.")
 
     except Exception as e:
         st.error(f"Ocorreu um erro ao processar o texto: {str(e)}")
 else:
     st.warning("Por favor, digite algum texto na caixa acima.")
 
-# Caixa de Saída - Mostra o resultado da opção selecionada automaticamente
+# Interface dos Botões de Opção (Radio Buttons)
+opcoes = {
+    "Sentenciação do Texto": "sent",
+    "Tokens (Palavras)": "token",
+    "Tags de cada Token (POS Tagging)": "tag",
+    "Chunkings (Sintagmas Nominais)": "chunk",
+    "Lematização (Lemma)": "lemma",
+    "Stemming (Stemmer RSLP)": "stem",
+    "Entidades Nomeadas (NER)": "ner"
+}
+
+st.markdown("---")
+funcionalidade_selecionada = st.radio(
+    "Selecione a funcionalidade do NLTK para visualizar:",
+    options=list(opcoes.keys())
+)
+
+# Caixa de Saída Customizada (Alto Contraste)
 st.markdown("### 📋 Resultado da Funcionalidade Selecionada:")
 chave_opcao = opcoes[funcionalidade_selecionada]
-st.text_area(
-    label="Resultado", 
-    value=resultados.get(chave_opcao, ""), 
-    height=250, 
-    disabled=True, 
-    label_visibility="collapsed"
-)
+
+# Tratamento visual especial para a aba de Entidades Nomeadas (NER)
+if chave_opcao == "ner" and entidades_coloridas:
+    st.markdown("#### ✨ Entidades Detectadas em Destaque:")
+    # Remove duplicatas mantendo a ordem
+    entidades_unicas = list(dict.fromkeys(entidades_coloridas))
+    
+    # Renderiza tags coloridas simuladas usando markdown HTML
+    html_str = ""
+    for termo, tipo in entidades_unicas:
+        html_str += f'<span style="background-color: #1f77b4; color: white; padding: 2px 6px; border-radius: 4px; margin-right: 5px; display: inline-block; margin-bottom: 5px;">📍 <b>{termo}</b> <small>({tipo})</small></span> '
+    st.markdown(html_str, unsafe_allow_html=True)
+    
+    st.markdown("#### 📂 Árvore Sintática da Entidade (Estrutura Bruta):")
+
+# Usa st.code em vez de text_area para garantir contraste preto/cinza-escuro com fontes claras legíveis
+st.code(resultados.get(chave_opcao, ""), language="text", wrap_lines=True)
