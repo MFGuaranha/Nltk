@@ -4,12 +4,28 @@ import nltk
 # Configuração da página do Streamlit
 st.set_page_config(page_title="Demonstração NLTK (Português)", layout="centered")
 
-# Baixa os pacotes necessários para o Português (Executa apenas uma vez)
+# Modifique apenas esta função no início do seu arquivo Streamlit:
 @st.cache_resource
 def baixar_recursos_nltk():
-    for pacote in ["punkt", "punkt_tab", "mac_morpho", "floresta", "rslp"]:
+    # Adicionados os pacotes necessários para o reconhecimento de entidades (NER)
+    pacotes = [
+        "punkt", 
+        "punkt_tab", 
+        "mac_morpho", 
+        "floresta", 
+        "rslp", 
+        "maxent_ne_chunker_tab", 
+        "words"
+    ]
+    for pacote in pacotes:
         try:
-            nltk.data.find(f"tokenizers/{pacote}" if "punkt" in pacote else pacote)
+            # Verifica se o recurso já está instalado localmente
+            if "punkt" in pacote:
+                nltk.data.find(f"tokenizers/{pacote}")
+            elif "chunker" in pacote:
+                nltk.data.find(f"chunkers/{pacote}")
+            else:
+                nltk.data.find(pacote)
         except LookupError:
             nltk.download(pacote, quiet=True)
 
